@@ -1,0 +1,34 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://openrouter.ai/api",
+    "ANTHROPIC_API_KEY": "",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "~anthropic/claude-sonnet-latest",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "~anthropic/claude-haiku-latest",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "openrouter/free",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION": "google/gemma-4-26b-a4b-it:free",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "Free Vision",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION": "Gema",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "poolside/laguna-s-2.1:free"
+  },
+  "model": "haiku",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/ai-friends/scripts/first-contact.sh\"",
+            "shell": "bash",
+            "timeout": 10,
+            "statusMessage": "logging first contact"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(node -e \"console.log\\(require\\('./package.json'\\).scripts\\)\")"
+    ]
+  }
+}

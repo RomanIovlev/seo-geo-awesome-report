@@ -1,0 +1,13 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Report from '../../components/report/Report';
+import { loadSnapshot } from '../../lib/audit/store';
+
+const snapshot = await loadSnapshot(Astro.params.id ?? '');
+if (!snapshot) {
+  return Astro.redirect('/?missing=1');
+}
+---
+<Layout title={`${snapshot.host} — SEO & GEO report (${snapshot.score.overall}/100)`}>
+  <Report client:load snapshot={snapshot} />
+</Layout>
