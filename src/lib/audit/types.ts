@@ -111,6 +111,8 @@ export interface PageSignals {
   textSample: string;
   /** `<link rel="icon">` hrefs (any variant). */
   icons: string[];
+  /** `<link rel="manifest">` href (web app manifest), when declared. Absent on older snapshots. */
+  manifest?: string;
   /** Addresses found in mailto: links (lower-cased, capped). */
   emails: string[];
   /** Links whose URL or text points at policy / contact pages. */
@@ -166,6 +168,37 @@ export interface PageSnapshot {
   /** axe-core run on the rendered page (absent when no browser, or the run failed / timed out). */
   axe?: AxeResult;
   error?: string;
+  /** What the browser saw while loading this page: console output, failed requests, weight, lab timings (absent without a browser). */
+  runtime?: PageRuntime;
+}
+
+/** One distinct console / exception message on a page load. `count` = times it fired. */
+export interface RuntimeMessage {
+  kind: 'error' | 'warning' | 'exception';
+  text: string;
+  /** Script / resource that logged it, when the browser says so. */
+  source?: string;
+  count: number;
+}
+
+export interface FailedRequest {
+  url: string;
+  /** HTTP status, or 0 when the request never completed (DNS, blocked, aborted by the page). */
+  status: number;
+  type: string;
+  /** Browser-reported reason for status-0 failures, e.g. net::ERR_BLOCKED_BY_CLIENT. */
+  reason?: string;
+}
+
+export interface PageRuntime {
+  console: RuntimeMessage[];
+  failed: FailedRequest[];
+  /** Heaviest resources by transferred bytes (largest first, max 8). */
+  heavy: { url: string; type: string; bytes: number }[];
+  requests: number;
+  totalBytes: number;
+  /** Unthrottled lab numbers for THIS page (the report's speed section uses PageSpeed / the throttled run for the audited page). */
+  perf: { lcpMs: number | null; cls: number | null; tbtMs: number | null; loadMs: number };
 }
 
 export interface SitemapInfo {
@@ -244,6 +277,8 @@ export interface GraphNode {
   inlinks: number;
   status: number;
   noindex: boolean;
+  /** The request needed more than one redirect hop to resolve. Absent on older snapshots. */
+  redirected?: boolean;
 }
 
 /** Light internal-link crawl of raw HTML (no rendering): click depth, orphans, thin pages, topic clusters. */
@@ -425,6 +460,29 @@ export interface AiStatus {
   message: string;
 }
 
+// ---------- Per-page scoring ----------
+
+/** One rule evaluated on ONE page. Passing rules keep only id + score to keep snapshots small. */
+export interface PageRuleResult {
+  id: string;
+  /** 0..1, null = not applicable to this page. */
+  score: number | null;
+  summary?: string;
+  found?: string;
+}
+
+export interface PageResult {
+  url: string;
+  finalUrl: string;
+  /** Page score 0–100 from the same model as the site score (gates, groups, caps). null = page is not graded (noindex / utility / not loaded). */
+  score: number | null;
+  pillars: Record<Pillar, number | null>;
+  groups: Record<GroupId, number | null>;
+  rules: PageRuleResult[];
+  /** Distinct audited / crawled pages linking to this one. */
+  inlinks: number;
+}
+
 // ---------- Diff (re-audit) ----------
 
 export interface AuditDiff {
@@ -456,6 +514,8 @@ export interface Snapshot {
   links: LinkCheck;
   rules: RuleResult[];
   score: ScoreBreakdown;
+  /** Every audited page scored on its own (absent on snapshots saved before page-level scoring; rebuilt on read). */
+  pageResults?: PageResult[];
   ai: AiResult | null;
   aiStatus: AiStatus;
   diff?: AuditDiff;

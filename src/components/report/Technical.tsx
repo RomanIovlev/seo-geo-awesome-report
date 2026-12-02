@@ -3,6 +3,7 @@ import type { Pillar, RuleResult, Snapshot } from '../../lib/audit/types';
 import { GROUPS_OF, GROUP_META, PILLAR_META, PILLAR_WEIGHTS } from '../../lib/audit/types';
 import { BotTable } from './Bots';
 import { Chevron, Download, PillarIcon } from './icons';
+import { Explorer } from './Explorer';
 import { RuleDetail, RuleMeta } from './Rule';
 import { CodeBlock, Section, StatusChip, toneOf, toneVars } from './ui';
 
@@ -110,6 +111,7 @@ function Rules({ s, focus }: { s: Snapshot; focus: { id: string; n: number } | n
 
   return (
     <Section
+      id="checks"
       title="All checks"
       hint="Every rule is deterministic code — no AI in the score. Open a row for evidence, pass condition and copy-paste fixes."
       right={
@@ -161,41 +163,6 @@ function Rules({ s, focus }: { s: Snapshot; focus: { id: string; n: number } | n
           );
         })}
         {!s.rules.some(match) && <div className="card-flat p-6 text-center text-sm text-muted">Nothing in this view.</div>}
-      </div>
-    </Section>
-  );
-}
-
-// ---------- pages ----------
-function Pages({ s }: { s: Snapshot }) {
-  return (
-    <Section title={`Pages audited (${s.pages.length})`} hint="Primary URL + sampled pages, chosen from your navigation and sitemap — booking, offer, proof and trust pages first; member profiles, carts and logins are skipped.">
-      <div className="card-flat overflow-x-auto">
-        <table className="w-full min-w-[820px] text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-line text-xs text-subtle">
-              {['URL', 'Status', 'Hops', 'TTFB', 'Words raw → rendered', 'Parity', 'Title', 'Schema'].map((h) => <th key={h} className="px-3 py-2.5 font-semibold first:px-4">{h}</th>)}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {s.pages.map((p) => {
-              const types = [...new Set(p.signals?.jsonld.flatMap((b) => b.types) ?? [])];
-              const ok = p.status >= 200 && p.status < 300;
-              return (
-                <tr key={p.url}>
-                  <td className="mono max-w-[260px] truncate px-4 py-2.5"><a className="hover:text-accent hover:underline" href={p.finalUrl} target="_blank" rel="noreferrer noopener">{shortUrl(p.finalUrl)}</a>{p.isPrimary && <span className="chip chip-accent ml-2 !h-5 !text-[10px]">primary</span>}</td>
-                  <td className="px-3 py-2.5"><span className={'chip ' + (ok ? 'chip-good' : 'chip-bad')}>{p.status || 'ERR'}</span></td>
-                  <td className="tnum px-3 py-2.5 text-muted">{Math.max(0, p.hops.length - 1)}</td>
-                  <td className="tnum px-3 py-2.5 text-muted">{p.ttfbMs ? p.ttfbMs + ' ms' : '—'}</td>
-                  <td className="tnum px-3 py-2.5 text-muted">{p.rawWords} → {p.renderedWords ?? '—'}</td>
-                  <td className="tnum px-3 py-2.5" style={{ color: p.parity == null ? 'var(--subtle)' : p.parity >= 0.85 ? 'var(--good-ink)' : 'var(--bad-ink)' }}>{p.parity == null ? '—' : Math.round(p.parity * 100) + '%'}</td>
-                  <td className="tnum px-3 py-2.5 text-muted">{p.signals?.title ? p.signals.title.length + ' ch' : '—'}</td>
-                  <td className="mono px-3 py-2.5 text-[12px] text-muted">{types.slice(0, 3).join(', ') || '—'}{types.length > 3 ? ` +${types.length - 3}` : ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
       </div>
     </Section>
   );
@@ -273,7 +240,7 @@ function Graph({ s }: { s: Snapshot }) {
 function Discovery({ s }: { s: Snapshot }) {
   const d = s.discovery;
   return (
-    <Section title="Discovery files" hint="What crawlers read before they read your pages.">
+    <Section id="discovery" title="Discovery files" hint="What crawlers read before they read your pages.">
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-3">
           <div className="card-flat divide-y divide-line text-[13px]">
@@ -339,25 +306,46 @@ function Schema({ s }: { s: Snapshot }) {
   );
 }
 
+const NAV: { id: string; label: string }[] = [
+  { id: 'summary', label: 'Summary' },
+  { id: 'runtime', label: 'Console & network' },
+  { id: 'issues', label: 'Issues' },
+  { id: 'urls', label: 'URLs' },
+  { id: 'vitals', label: 'Vitals' },
+  { id: 'checks', label: 'All checks' },
+  { id: 'bots', label: 'AI bots' },
+  { id: 'discovery', label: 'Discovery' },
+];
+
 export function Technical({ snapshot, focus }: { snapshot: Snapshot; focus: { id: string; n: number } | null }) {
   const notes = snapshot.notes;
   const total = useMemo(() => snapshot.rules.length, [snapshot.rules]);
+  // Rules can be opened from the page inspector / issue table too; the most recent request wins.
+  const [local, setLocal] = useState<{ id: string; n: number } | null>(null);
+  const active = local && (!focus || local.n > focus.n) ? local : focus;
+  const openRule = (id: string) => {
+    setLocal({ id, n: Date.now() });
+    document.getElementById('checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   return (
     <div className="space-y-10">
+      <nav aria-label="Jump to section" className="-mt-2 flex flex-wrap gap-1.5">
+        {NAV.map((n) => <a key={n.id} href={'#' + n.id} onClick={(e) => { e.preventDefault(); document.getElementById(n.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="chip chip-neutral !h-7 border border-line hover:!text-ink">{n.label}</a>)}
+      </nav>
       {notes.length > 0 && (
         <div className="card-flat space-y-1 p-4 text-sm" style={{ borderColor: 'var(--warn)' }}>
           <div className="eyebrow" style={{ color: 'var(--warn-ink)' }}>Heads-up</div>
           {notes.map((n, i) => <p key={i} className="text-muted">{n}</p>)}
         </div>
       )}
-      <Section title="Vitals & lab data" hint={snapshot.psi?.ok ? 'Google PageSpeed Insights (mobile). Field INP shown when Chrome UX data exists.' : snapshot.localPerf?.note ?? 'No timing data collected.'}>
+      <Explorer snapshot={snapshot} onOpenRule={openRule} />
+      <Section id="vitals" title="Vitals & lab data" hint={snapshot.psi?.ok ? 'Google PageSpeed Insights (mobile). Field INP shown when Chrome UX data exists.' : snapshot.localPerf?.note ?? 'No timing data collected.'}>
         <Metrics s={snapshot} />
       </Section>
-      <Rules s={snapshot} focus={focus} />
-      <Section title="AI bot access" hint="robots.txt evaluation plus a live request using each crawler’s user-agent from your own audit server.">
+      <Rules s={snapshot} focus={active} />
+      <Section id="bots" title="AI bot access" hint="robots.txt evaluation plus a live request using each crawler’s user-agent from your own audit server.">
         <BotTable bots={snapshot.bots} />
       </Section>
-      <Pages s={snapshot} />
       <A11y s={snapshot} />
       <Graph s={snapshot} />
       <Discovery s={snapshot} />

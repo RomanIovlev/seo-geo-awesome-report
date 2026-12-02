@@ -1,23 +1,42 @@
 import { useEffect, useMemo, useState } from 'react';
 import { computeScore, gradeFor } from '../../lib/audit/scoring';
+import { SITE_SCOPE_RULES } from '../../lib/audit/taxonomy';
 import { GROUPS_OF, GROUP_META, PILLAR_META, PILLAR_WEIGHTS, type Pillar, type Snapshot } from '../../lib/audit/types';
 import { Alert, Arrow, Check, Chevron, Code, Download, Eye, Logo, PillarIcon, Refresh, Trend, X } from './icons';
 import { Overview, sortTodo } from './Overview';
 import { Technical } from './Technical';
-import { applyEvent, fmtDate, Progress, runStream, ScoreGauge, ThemeToggle, toneOf, toneVars, type StepState } from './ui';
+import { applyEvent, fmtDate, Progress, runStream, ScoreGauge, ShareButton, ThemeToggle, toneOf, toneVars, type StepState } from './ui';
 
 type Mode = 'overview' | 'technical';
 
 // ---------- pillars ----------
-function GroupRow({ name, score, est }: { name: string; score: number | null; est?: boolean }) {
+function GroupRow({ name, score, est, rules, pages, fixed }: { name: string; score: number | null; est?: boolean; rules: Snapshot['rules']; pages: number; fixed: Set<string> }) {
+  const [open, setOpen] = useState(false);
   const tone = score == null ? 'ok' : toneOf(score);
+  const todo = rules.filter((r) => !fixed.has(r.id) && (r.status === 'fail' || r.status === 'warn')).sort((a, b) => b.gain - a.gain);
   return (
-    <li className="flex items-center gap-2 text-[12px]">
-      <span className="min-w-0 flex-1 truncate text-muted">{name}{est && <span className="chip chip-warn ml-1.5 !h-4 !px-1.5 !text-[10px] align-middle" title="PageSpeed unavailable — estimated from a throttled local run">est.</span>}</span>
-      <span className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-surface3" aria-hidden>
-        <span className="block h-full rounded-full" style={{ width: `${score ?? 0}%`, background: toneVars[tone].fill }} />
-      </span>
-      <span className="tnum w-7 shrink-0 text-right font-semibold" style={{ color: score == null ? 'var(--subtle)' : toneVars[tone].ink }}>{score ?? '—'}</span>
+    <li>
+      <button className="flex w-full items-center gap-2 rounded-md py-0.5 text-left text-[12px] hover:bg-surface3/60" onClick={() => setOpen((o) => !o)} aria-expanded={open} disabled={!todo.length} title={todo.length ? `${todo.length} thing(s) to fix in this area` : 'Nothing to fix here'}>
+        <Chevron size={11} className={'shrink-0 text-subtle transition-transform ' + (todo.length ? '' : 'opacity-30')} style={{ transform: open ? 'rotate(90deg)' : undefined }} />
+        <span className="min-w-0 flex-1 truncate text-muted">{name}{est && <span className="chip chip-warn ml-1.5 !h-4 !px-1.5 !text-[10px] align-middle" title="PageSpeed unavailable — estimated from a throttled local run">est.</span>}</span>
+        {todo.length > 0 && <span className="tnum text-[10.5px] text-subtle">{todo.length}</span>}
+        <span className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-surface3" aria-hidden>
+          <span className="block h-full rounded-full" style={{ width: `${score ?? 0}%`, background: toneVars[tone].fill }} />
+        </span>
+        <span className="tnum w-7 shrink-0 text-right font-semibold" style={{ color: score == null ? 'var(--subtle)' : toneVars[tone].ink }}>{score ?? '—'}</span>
+      </button>
+      {open && (
+        <ul className="mb-1.5 ml-4 mt-1 space-y-1 border-l border-line pl-3">
+          {todo.map((r) => (
+            <li key={r.id} className="flex items-start gap-2 text-[11.5px] leading-snug">
+              <span className="mt-1 size-1.5 shrink-0 rounded-full" style={{ background: r.priority === 'P0' || r.status === 'fail' ? 'var(--bad)' : 'var(--warn)' }} aria-hidden />
+              <span className="min-w-0 flex-1 text-muted">{r.title}</span>
+              {r.affected.length > 1 && pages > 1 && !SITE_SCOPE_RULES.has(r.id) && <span className="tnum shrink-0 text-subtle">{r.affected.length}/{pages} pages</span>}
+              <span className="tnum shrink-0 font-semibold" style={{ color: 'var(--good-ink)' }}>+{r.gain < 0.1 ? '<0.1' : r.gain}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -54,7 +73,7 @@ function Pillars({ snapshot, view, mode, fixed }: { snapshot: Snapshot; view: Re
               {mode === 'technical' ? `${Math.round(PILLAR_WEIGHTS[p] * 100)}% of overall · ${issues} to fix` : PILLAR_META[p].question}
             </div>
             <ul className="mt-3 space-y-1.5 border-t border-line pt-3">
-              {GROUPS_OF[p].map((g) => <GroupRow key={g} name={GROUP_META[g].name} score={view.groups[g]} est={g === 'speed' && snapshot.telemetryStatus === 'partial'} />)}
+              {GROUPS_OF[p].map((g) => <GroupRow key={g} name={GROUP_META[g].name} score={view.groups[g]} est={g === 'speed' && snapshot.telemetryStatus === 'partial'} rules={snapshot.rules.filter((r) => r.group === g)} pages={snapshot.pages.length} fixed={fixed} />)}
             </ul>
             {(penalty > 0 || caps.length > 0) && (
               <div className="mt-3 space-y-1.5 text-[11.5px] leading-snug">
@@ -292,6 +311,7 @@ export default function Report({ snapshot }: { snapshot: Snapshot }) {
             </div>
             <button className="btn btn-primary" onClick={reaudit} disabled={!!run}><Refresh size={15} className={run ? 'spin' : ''} /> <span className="hidden sm:inline">Re-audit</span></button>
             <button className="btn btn-ghost" onClick={() => downloadSnapshot(snapshot.id)}><Download size={15} /> Full export</button>
+            <ShareButton url={snapshot.url} />
             <ThemeToggle />
           </div>
         </div>

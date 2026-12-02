@@ -32,7 +32,7 @@ interface Detail {
   overall: number;
 }
 
-function evaluate(rules: ScorableRule[], fixed: ReadonlySet<string>): Detail {
+function evaluate(rules: ScorableRule[], fixed: ReadonlySet<string>, applyCaps = true): Detail {
   const score = (r: ScorableRule) => (fixed.has(r.id) ? 1 : r.score);
   const byId = new Map(rules.map((r) => [r.id, score(r)]));
 
@@ -83,7 +83,7 @@ function evaluate(rules: ScorableRule[], fixed: ReadonlySet<string>): Detail {
     raw[p] = afterGates;
 
     let value = afterGates;
-    for (const def of PILLAR_CAPS) {
+    for (const def of applyCaps ? PILLAR_CAPS : []) {
       if (def.pillar !== p) continue;
       const hit = def.triggers.filter((t) => {
         const s = byId.get(t.id);
@@ -126,9 +126,24 @@ export function computeScore(rules: ScorableRule[], fixed: ReadonlySet<string> =
   };
 }
 
-/** Uncapped marginal overall gain from fully fixing one rule (pillar caps included — they are part of the real score). */
+/**
+ * Overall points gained by fully fixing one rule (hard blocker cap not included).
+ * Two views are taken and the larger wins:
+ *  - with the pillar caps — a fix that lifts a cap (e.g. adding meta descriptions) is credited with the whole jump;
+ *  - without them — a fix that is held back by a cap today (e.g. a better title while descriptions are still missing) is
+ *    still worth its real value once the cap is lifted, instead of showing a misleading +0.
+ */
 export function ruleGain(rules: ScorableRule[], id: string): number {
-  return round1(evaluate(rules, new Set([id])).overall - evaluate(rules, new Set()).overall);
+  const only = new Set([id]);
+  const none = new Set<string>();
+  const capped = evaluate(rules, only).overall - evaluate(rules, none).overall;
+  const open = evaluate(rules, only, false).overall - evaluate(rules, none, false).overall;
+  return round1(Math.max(capped, open));
+}
+
+/** Unrounded overall points gained if all of `ids` were fixed together (caps included). */
+export function combinedGain(rules: ScorableRule[], ids: string[]): number {
+  return round1(evaluate(rules, new Set(ids)).overall - evaluate(rules, new Set()).overall);
 }
 
 export function round1(n: number): number {

@@ -1160,7 +1160,7 @@ const RULE_SPECS: RuleSpec[] = [
     },
   },
   {
-    id: 'g.bots_policy', priority: 'P2', weight: 1,
+    id: 'g.bots_policy', priority: 'P2', weight: 0.5,
     title: 'You have a clear AI-training policy',
     why: 'Training crawlers (GPTBot, ClaudeBot…) are separate from search ones. Saying explicitly what you allow avoids surprises.',
     target: 'robots.txt explicitly addresses GPTBot / ClaudeBot / Google-Extended / Applebot-Extended',
@@ -1176,7 +1176,7 @@ const RULE_SPECS: RuleSpec[] = [
     },
   },
   {
-    id: 'g.llms', priority: 'P2', weight: 2,
+    id: 'g.llms', priority: 'P2', weight: 1,
     title: 'A useful llms.txt guide for AI is published',
     why: 'llms.txt is an emerging "read me" for AI assistants that points them to your best pages. It only helps if it has a title, a summary and links that work.',
     target: '/llms.txt returns 200 with Markdown: # title, > summary, ## sections with working links, no template text',

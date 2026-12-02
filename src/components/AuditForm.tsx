@@ -18,8 +18,8 @@ const FEATURES = [
   { icon: Code, title: 'Fixes you can paste', text: 'JSON-LD, robots.txt, llms.txt and meta tags generated from your own page — each tied to score points.' },
 ];
 
-export default function AuditForm({ history, missing }: { history: HistoryItem[]; missing: boolean }) {
-  const [url, setUrl] = useState('');
+export default function AuditForm({ history, missing, prefillUrl = '' }: { history: HistoryItem[]; missing: boolean; prefillUrl?: string }) {
+  const [url, setUrl] = useState(prefillUrl.trim());
   const [off, setOff] = useState({ dr: '', referringDomains: '', backlinks: '', dofollowPct: '' });
   const [steps, setSteps] = useState<Record<string, StepState> | null>(null);
   const [error, setError] = useState(missing ? 'That report could not be found. Run a new audit below.' : '');

@@ -4,7 +4,9 @@ import { PILLAR_META } from '../../lib/audit/types';
 import { buildRoadmap } from '../../lib/audit/roadmap';
 import { BotMatrix } from './Bots';
 import { Alert, Arrow, Check, Chevron, Code, Copy, Download, External, PillarIcon, Sparkle } from './icons';
-import { PRIORITY_CHIP, PRIORITY_LABEL, Section } from './ui';
+import { SITE_SCOPE_RULES } from '../../lib/audit/taxonomy';
+import { splitByImpact } from '../../lib/audit/impact';
+import { Section } from './ui';
 
 const PRIORITY_ORDER = { P0: 0, P1: 1, P2: 2 } as const;
 
@@ -40,7 +42,7 @@ export function buildBrief(s: Snapshot, todo: RuleResult[]): string {
 }
 
 // ---------- action list ----------
-function ActionItem({ rule, checked, onToggle, onViewCode }: { rule: RuleResult; checked: boolean; onToggle: () => void; onViewCode: () => void }) {
+function ActionItem({ rule, pages, checked, onToggle, onViewCode }: { rule: RuleResult; pages: number; checked: boolean; onToggle: () => void; onViewCode: () => void }) {
   const [open, setOpen] = useState(false);
   const Icon = PillarIcon[rule.pillar];
   return (
@@ -53,6 +55,7 @@ function ActionItem({ rule, checked, onToggle, onViewCode }: { rule: RuleResult;
             <Icon size={12} /> {PILLAR_META[rule.pillar].name}
             <span aria-hidden>·</span>
             <span>{rule.title}</span>
+            {!SITE_SCOPE_RULES.has(rule.id) && rule.affected.length > 1 && pages > 1 && <span className="chip chip-neutral tnum !h-5 !text-[10.5px]" title="Pages where this problem was found">{rule.affected.length} / {pages} pages</span>}
             {rule.templateIssue && <span className="chip chip-accent !h-5 !text-[10.5px]" title={`One template fix covers ${rule.affected.length} pages`}>High-leverage template fix</span>}
             <span className="chip chip-good tnum !h-5 !text-[11px] sm:hidden">+{rule.gain < 0.1 ? '<0.1' : rule.gain} pts</span>
           </div>
@@ -84,18 +87,37 @@ function ActionItem({ rule, checked, onToggle, onViewCode }: { rule: RuleResult;
   );
 }
 
-const GROUP_STYLE = {
-  P0: { dot: 'var(--bad)', hint: 'Blocking you from search or AI — fix these first.' },
-  P1: { dot: 'var(--warn)', hint: 'Clear wins that move the score the most.' },
-  P2: { dot: 'var(--subtle)', hint: 'Polish — worth doing once the above is done.' },
-} as const;
+/** One titled card of action items; `collapsible` hides the list behind its header. */
+function ActionGroup({ dot, title, hint, badge, collapsible, defaultOpen = true, children }: { dot: string; title: string; hint: string; badge?: string; collapsible?: boolean; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const head = (
+    <>
+      <span className="size-2 shrink-0 rounded-full" style={{ background: dot }} />
+      <span className="text-sm font-semibold">{title}</span>
+      {badge && <span className="chip chip-good tnum !h-5 !text-[11px]">{badge}</span>}
+      <span className="min-w-0 flex-1 text-xs text-subtle sm:basis-auto">{hint}</span>
+      {collapsible && <Chevron size={14} className="shrink-0 text-subtle" style={{ transform: open ? 'rotate(90deg)' : undefined }} />}
+    </>
+  );
+  return (
+    <div className="card-flat overflow-hidden">
+      {collapsible ? (
+        <button className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface2 px-4 py-2.5 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open} style={open ? undefined : { borderBottomColor: 'transparent' }}>{head}</button>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface2 px-4 py-2.5">{head}</div>
+      )}
+      {open && <ul className="divide-y divide-line">{children}</ul>}
+    </div>
+  );
+}
 
 export function ActionList({ snapshot, fixed, setFixed, onViewCode }: { snapshot: Snapshot; fixed: Set<string>; setFixed: (s: Set<string>) => void; onViewCode: (id: string) => void }) {
   const [pillar, setPillar] = useState<Pillar | 'all'>('all');
-  const [group, setGroup] = useState<'priority' | 'roadmap'>('priority');
+  const [group, setGroup] = useState<'impact' | 'roadmap'>('impact');
   const [copied, setCopied] = useState(false);
   const todoAll = useMemo(() => sortTodo(snapshot.rules), [snapshot.rules]);
   const todo = pillar === 'all' ? todoAll : todoAll.filter((r) => r.pillar === pillar);
+  const split = useMemo(() => splitByImpact(todo, snapshot.rules), [todo, snapshot.rules]);
   const roadmap = useMemo(() => buildRoadmap(snapshot.rules), [snapshot.rules]);
 
   const toggle = (id: string) => {
@@ -126,11 +148,11 @@ export function ActionList({ snapshot, fixed, setFixed, onViewCode }: { snapshot
   return (
     <Section
       title="What to fix, in order"
-      hint="Tick items as you plan them — the score preview at the bottom shows where you would land."
+      hint="Ranked by how many points each fix adds to your score. Tick items as you plan them — the preview at the bottom shows where you would land."
       right={
         <div className="flex flex-wrap items-center gap-2">
           <div className="seg" role="group" aria-label="Group fixes by">
-            <button aria-pressed={group === 'priority'} onClick={() => setGroup('priority')}>By priority</button>
+            <button aria-pressed={group === 'impact'} onClick={() => setGroup('impact')}>By impact</button>
             <button aria-pressed={group === 'roadmap'} onClick={() => setGroup('roadmap')}>Roadmap</button>
           </div>
           <button className="btn btn-sm" onClick={copyBrief}>{copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy brief for developer</>}</button>
@@ -161,7 +183,7 @@ export function ActionList({ snapshot, fixed, setFixed, onViewCode }: { snapshot
                   <span className="tnum ml-auto text-xs text-muted" title="Score if every item up to and including this step is done">→ {t.scoreAfter}/100 {t.gain > 0 && <span style={{ color: 'var(--good-ink)' }}>(+{t.gain})</span>}</span>
                 </div>
                 <ul className="divide-y divide-line">
-                  {items.map((r) => <ActionItem key={r.id} rule={r} checked={fixed.has(r.id)} onToggle={() => toggle(r.id)} onViewCode={() => onViewCode(r.id)} />)}
+                  {items.map((r) => <ActionItem key={r.id} rule={r} pages={snapshot.pages.length} checked={fixed.has(r.id)} onToggle={() => toggle(r.id)} onViewCode={() => onViewCode(r.id)} />)}
                 </ul>
               </div>
             );
@@ -169,23 +191,29 @@ export function ActionList({ snapshot, fixed, setFixed, onViewCode }: { snapshot
         </div>
       ) : (
       <div className="space-y-4">
-        {(['P0', 'P1', 'P2'] as const).map((pr) => {
-          const items = todo.filter((r) => r.priority === pr);
-          if (!items.length) return null;
-          return (
-            <div key={pr} className="card-flat overflow-hidden">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface2 px-4 py-2.5">
-                <span className="size-2 rounded-full" style={{ background: GROUP_STYLE[pr].dot }} />
-                <span className="text-sm font-semibold">{PRIORITY_LABEL[pr]}</span>
-                <span className={'chip !h-5 !text-[10.5px] ' + PRIORITY_CHIP[pr]}>{pr}</span>
-                <span className="text-xs text-subtle">{GROUP_STYLE[pr].hint}</span>
-              </div>
-              <ul className="divide-y divide-line">
-                {items.map((r) => <ActionItem key={r.id} rule={r} checked={fixed.has(r.id)} onToggle={() => toggle(r.id)} onViewCode={() => onViewCode(r.id)} />)}
-              </ul>
-            </div>
-          );
-        })}
+        {split.blockers.length > 0 && (
+          <ActionGroup dot="var(--bad)" title="Blocking you — fix first" hint="Until these are fixed your whole score is capped at 40.">
+            {split.blockers.map((r) => <ActionItem key={r.id} rule={r} pages={snapshot.pages.length} checked={fixed.has(r.id)} onToggle={() => toggle(r.id)} onViewCode={() => onViewCode(r.id)} />)}
+          </ActionGroup>
+        )}
+        {split.top.length > 0 && (
+          <ActionGroup dot="var(--good)" title="Biggest wins" badge={`+${split.topGain} pts`} hint={`${split.top.length} fix${split.top.length === 1 ? '' : 'es'} carry most of the points still available.`}>
+            {split.top.map((r) => <ActionItem key={r.id} rule={r} pages={snapshot.pages.length} checked={fixed.has(r.id)} onToggle={() => toggle(r.id)} onViewCode={() => onViewCode(r.id)} />)}
+          </ActionGroup>
+        )}
+        {split.rest.length > 0 && (
+          <ActionGroup
+            key={split.top.length === 0 ? 'all' : 'rest'}
+            dot="var(--subtle)"
+            collapsible
+            defaultOpen={split.top.length === 0 && split.blockers.length === 0}
+            title={split.top.length || split.blockers.length ? `Smaller improvements (${split.rest.length})` : `Improvements (${split.rest.length})`}
+            badge={`+${split.restGain} pts together`}
+            hint="Each is worth about half a point or less — do them when you are in the file anyway."
+          >
+            {split.rest.map((r) => <ActionItem key={r.id} rule={r} pages={snapshot.pages.length} checked={fixed.has(r.id)} onToggle={() => toggle(r.id)} onViewCode={() => onViewCode(r.id)} />)}
+          </ActionGroup>
+        )}
       </div>
       )}
     </Section>

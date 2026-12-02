@@ -2,7 +2,7 @@
 import { chromium, devices, type Browser } from 'playwright-core';
 import axe from 'axe-core';
 import { assertPublicHost } from './net';
-import type { AxeResult } from './types';
+import type { AxeResult, FailedRequest, PageRuntime, RuntimeMessage } from './types';
 
 export interface RenderResult {
   url: string;
@@ -18,6 +18,74 @@ export interface RenderResult {
   throttled: boolean;
   axe?: AxeResult;
   error?: string;
+  /** Console output, failed requests, weight and lab timings seen during this load. */
+  runtime?: PageRuntime;
+}
+
+/** Whitespace-collapsed, length-capped message text. */
+/** Console noise caused by the audit itself (we abort <video>/<audio> downloads), not by the site. */
+const SELF_INFLICTED = /no supported source was found|play\(\) (?:request|failed)|NotSupportedError|NotAllowedError: play/i;
+const clip = (t: string, n = 300) => t.replace(/\s+/g, ' ').trim().slice(0, n);
+
+/** Collects what DevTools would show: console errors / warnings, uncaught exceptions, failed and heavy requests. */
+function attachRuntimeCapture(page: import('playwright-core').Page, aborted: WeakSet<object>) {
+  const messages = new Map<string, RuntimeMessage>();
+  const failed = new Map<string, FailedRequest>();
+  const sizes: { url: string; type: string; bytes: number }[] = [];
+  const pending: Promise<unknown>[] = [];
+  let requests = 0;
+  const addMsg = (kind: RuntimeMessage['kind'], text: string, source?: string) => {
+    const t = clip(text);
+    if (!t || SELF_INFLICTED.test(t)) return;
+    const key = `${kind}|${t}`;
+    const cur = messages.get(key);
+    if (cur) cur.count++;
+    else if (messages.size < 40) messages.set(key, { kind, text: t, source: source ? source.slice(0, 200) : undefined, count: 1 });
+  };
+  page.on('console', (m) => {
+    const type = m.type();
+    if (type !== 'error' && type !== 'warning') return;
+    // Chrome logs "Failed to load resource: the server responded with a status of 404" for every bad request; those are listed under failed requests.
+    const text = m.text();
+    if (/^Failed to load resource/i.test(text)) return;
+    addMsg(type === 'error' ? 'error' : 'warning', text, m.location().url);
+  });
+  page.on('pageerror', (e) => addMsg('exception', e.message || String(e), (e.stack || '').split('\n')[1]?.trim()));
+  page.on('request', () => { requests++; });
+  page.on('requestfailed', (r) => {
+    // ERR_ABORTED = the page itself cancelled the request (lazy images, navigation) — not a broken resource.
+    if (aborted.has(r) || r.resourceType() === 'media' || /ERR_ABORTED/.test(r.failure()?.errorText ?? '')) return;
+    const url = r.url().slice(0, 300);
+    if (!failed.has(url) && failed.size < 40) failed.set(url, { url, status: 0, type: r.resourceType(), reason: r.failure()?.errorText });
+  });
+  page.on('response', (r) => {
+    const status = r.status();
+    const req = r.request();
+    if (req.resourceType() === 'document' && req.frame() === page.mainFrame()) return;
+    if (status >= 400) {
+      const url = r.url().slice(0, 300);
+      if (!failed.has(url) && failed.size < 40) failed.set(url, { url, status, type: req.resourceType() });
+    }
+  });
+  page.on('requestfinished', (r) => {
+    pending.push(
+      r.sizes().then((z) => {
+        const bytes = z.responseBodySize + z.responseHeadersSize;
+        if (bytes > 0) sizes.push({ url: r.url().slice(0, 300), type: r.resourceType(), bytes });
+      }).catch(() => {}),
+    );
+  });
+  return async () => {
+    await Promise.race([Promise.allSettled(pending), new Promise((res) => setTimeout(res, 1500))]);
+    const heavy = [...sizes].sort((a, b) => b.bytes - a.bytes).slice(0, 8);
+    return {
+      console: [...messages.values()].sort((a, b) => b.count - a.count),
+      failed: [...failed.values()],
+      heavy,
+      requests,
+      totalBytes: sizes.reduce((a, x) => a + x.bytes, 0),
+    };
+  };
 }
 
 /** Lighthouse "mobile" profile: ~Slow 4G + 4× CPU slowdown. */
@@ -110,6 +178,7 @@ export async function renderPage(browser: Browser, url: string, opts: { throttle
   try {
     await context.addInitScript(OBSERVER);
     let insecure = 0;
+    const aborted = new WeakSet<object>();
     const pageIsHttps = url.startsWith('https:');
     await context.route('**/*', async (route) => {
       const req = route.request();
@@ -119,15 +188,21 @@ export async function renderPage(browser: Browser, url: string, opts: { throttle
           await assertPublicHost(u.hostname);
           if (pageIsHttps && u.protocol === 'http:' && req.resourceType() !== 'document') insecure++;
         } else if (u.protocol !== 'data:' && u.protocol !== 'blob:' && u.protocol !== 'about:') {
+          aborted.add(req);
           return route.abort();
         }
-        if (req.resourceType() === 'media') return route.abort();
+        if (req.resourceType() === 'media') {
+          aborted.add(req);
+          return route.abort();
+        }
         return route.continue();
       } catch {
+        aborted.add(req);
         return route.abort();
       }
     });
     const page = await context.newPage();
+    const collect = attachRuntimeCapture(page, aborted);
     if (throttle) {
       // Chromium DevTools Protocol: same knobs as the DevTools "Slow 4G + 4× CPU" preset.
       const cdp = await context.newCDPSession(page);
@@ -156,6 +231,7 @@ export async function renderPage(browser: Browser, url: string, opts: { throttle
     }
     base.html = await page.content();
     base.insecureRequests = insecure;
+    base.runtime = { ...(await collect()), perf: { lcpMs: base.lcpMs, cls: base.cls, tbtMs: base.tbtMs, loadMs: base.loadMs } };
     if (opts.axe && !throttle) base.axe = await runAxe(page);
     return base;
   } catch (e: any) {

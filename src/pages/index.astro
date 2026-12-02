@@ -5,7 +5,8 @@ import { listHistory } from '../lib/audit/store';
 
 const history = await listHistory(6);
 const missing = Astro.url.searchParams.has('missing');
+const prefillUrl = Astro.url.searchParams.get('url') ?? '';
 ---
 <Layout title="SEO & GEO Reporter — is your site ready for Google and ChatGPT?">
-  <AuditForm client:load history={history} missing={missing} />
+  <AuditForm client:load history={history} missing={missing} prefillUrl={prefillUrl} />
 </Layout>

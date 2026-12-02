@@ -231,6 +231,17 @@ body {
   transform: translateY(-1px) rotate(-45deg);
 }
 
+/* Text inputs & selects */
+input[type="text"], input:not([type]), select {
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+input[type="text"]:hover, input:not([type]):hover, select:hover { border-color: var(--line-strong); }
+input[type="text"]:focus-visible, input:not([type]):focus-visible, select:focus-visible { border-color: var(--accent); }
+select { cursor: pointer; }
+select option { background: var(--surface); color: var(--ink); }
+
 /* Code */
 .code {
   position: relative;
@@ -266,6 +277,10 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .pulse { animation: pulseDot 1.2s ease-in-out infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 0.9s linear infinite; }
+@keyframes drawerIn { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+.drawer-in { animation: drawerIn 0.26s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.drawer-backdrop { animation: fadeIn 0.2s ease both; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
 }

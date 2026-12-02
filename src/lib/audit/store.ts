@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { computeScore, ruleGain } from './scoring';
 import { RULE_TAXONOMY } from './taxonomy';
+import { ctxFromSnapshot, scorePages } from './pagescore';
 import type { Snapshot } from './types';
 
 const DIR = path.resolve(process.cwd(), 'data', 'snapshots');
@@ -17,13 +18,21 @@ export const newId = () => Date.now().toString(36) + randomBytes(3).toString('he
  * re-scored on read, so every stored report shows the same formula. The per-rule scores themselves are kept as measured.
  */
 export function migrateSnapshot(s: Snapshot): Snapshot {
-  if (s.score?.groups && s.rules.every((r) => r.group)) return s;
-  s.rules = s.rules.filter((r) => RULE_TAXONOMY[r.id]).map((r) => {
-    const c = RULE_TAXONOMY[r.id];
-    return { ...r, pillar: c.pillar, group: c.group, gate: !!c.gate };
-  });
-  s.score = computeScore(s.rules);
+  if (!(s.score?.groups && s.rules.every((r) => r.group))) {
+    s.rules = s.rules.filter((r) => RULE_TAXONOMY[r.id]).map((r) => {
+      const c = RULE_TAXONOMY[r.id];
+      return { ...r, pillar: c.pillar, group: c.group, gate: !!c.gate };
+    });
+    s.score = computeScore(s.rules);
+  }
   for (const r of s.rules) r.gain = r.status === 'warn' || r.status === 'fail' ? ruleGain(s.rules, r.id) : 0;
+  if (!s.pageResults && s.pages.length) {
+    try {
+      s.pageResults = scorePages(ctxFromSnapshot(s));
+    } catch {
+      /* the page-level view is optional */
+    }
+  }
   return s;
 }
 

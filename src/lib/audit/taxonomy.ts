@@ -116,3 +116,13 @@ export const PILLAR_CAPS: CapDef[] = [
     ],
   },
 ];
+
+/**
+ * Rules that describe the SITE (robots, sitemap, bots, entity …) rather than one page. They are not re-evaluated per page:
+ * a page score reflects what is true of that URL, so pages are comparable and the differences between them are real.
+ * `o.title_unique` / `o.desc_unique` are page-scoped but need the other pages, so pagescore.ts fills them in itself.
+ */
+export const SITE_SCOPE_RULES: ReadonlySet<string> = new Set([
+  'c.robots', 'c.sitemap', 'c.sitemap_parity', 'c.sitemap_errors', 'c.security_headers', 'c.bing_ready', 'c.pages_ok',
+  'o.links', 'o.topical', 'o.favicon', 's.entity', 's.local', 'g.bots_search', 'g.bots_policy', 'g.llms', 'g.attribution', 'g.authority',
+]);

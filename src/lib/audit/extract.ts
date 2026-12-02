@@ -437,6 +437,8 @@ export function extractSignals(html: string, pageUrl: string): PageSignals {
     .filter(Boolean)
     .slice(0, 6);
 
+  const manifest = ($('link[rel="manifest" i]').first().attr('href') || '').trim();
+
   const videoIframes = $('iframe')
     .toArray()
     .filter((el) => VIDEO_HOST.test($(el).attr('src') || $(el).attr('data-src') || ''));
@@ -676,6 +678,7 @@ export function extractSignals(html: string, pageUrl: string): PageSignals {
     mixedContentRefs,
     textSample,
     icons,
+    manifest,
     emails: [...emails],
     legalLinks,
     a11y,

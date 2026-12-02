@@ -9,7 +9,7 @@ const ASSET = /\.(?:jpe?g|png|gif|webp|avif|svg|ico|pdf|zip|mp4|mp3|webm|css|js|
 
 export async function crawlGraph(start: string, sitemapUrls: string[], max = 40): Promise<LinkGraph> {
   const nodes = new Map<string, GraphNode & { linkedFrom: Set<string> }>();
-  const mk = (url: string, depth: number) => ({ url, depth, words: 0, inlinks: 0, status: 0, noindex: false, linkedFrom: new Set<string>() });
+  const mk = (url: string, depth: number) => ({ url, depth, words: 0, inlinks: 0, status: 0, noindex: false, redirected: false, linkedFrom: new Set<string>() });
   nodes.set(urlKey(start), mk(start, 0));
   let frontier = [start];
   let queued = 1;
@@ -21,6 +21,7 @@ export async function crawlGraph(start: string, sitemapUrls: string[], max = 40)
       const node = nodes.get(urlKey(url))!;
       const r = await safeFetch(url, { timeoutMs: 8000, maxBytes: 2_000_000, maxRedirects: 4 });
       node.status = r.status;
+      node.redirected = r.hops.length > 1;
       if (r.status < 200 || r.status >= 300 || !/html/i.test(r.headers['content-type'] || 'html')) return;
       const $ = cheerio.load(r.body);
       const robots = [$('meta[name="robots" i]').attr('content'), $('meta[name="googlebot" i]').attr('content'), r.headers['x-robots-tag']].filter(Boolean).join(',');

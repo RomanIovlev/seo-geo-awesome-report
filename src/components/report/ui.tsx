@@ -116,6 +116,33 @@ export function CodeBlock({ code, label, where, lang }: { code: string; label?: 
   );
 }
 
+// ---------- share ----------
+export function ShareButton({ url, label = 'Share', className = '' }: { url: string; label?: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    const shareUrl = new URL('/', window.location.origin);
+    shareUrl.searchParams.set('url', url);
+    const finalUrl = shareUrl.toString();
+    try {
+      await navigator.clipboard.writeText(finalUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = finalUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <button className={'btn btn-sm ' + className} onClick={copy} aria-label="Copy link to run a new audit for this site">
+      {copied ? <><Check size={14} /> Copied!</> : <><Copy size={14} /> {label}</>}
+    </button>
+  );
+}
+
 // ---------- theme toggle ----------
 export function ThemeToggle() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');

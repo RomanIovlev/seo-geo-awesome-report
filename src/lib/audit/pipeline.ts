@@ -10,6 +10,7 @@ import { checkLinks } from './links';
 import { assertPublicHost, normalizeUrl, pool, safeFetch, urlKey } from './net';
 import { fetchPsi } from './psi';
 import { localIntent, RULES, type Ctx } from './rules';
+import { scorePages } from './pagescore';
 import { computeScore, ruleGain } from './scoring';
 import { synthesize } from './ai';
 import { newId, saveSnapshot } from './store';
@@ -128,6 +129,7 @@ export async function runAudit(input: { url: string; previous?: Snapshot; offsit
         signalSource: renderedHtml ? 'rendered' : ok ? 'raw' : 'none',
         axe: rendered?.axe,
         error: raw.error || rendered?.error,
+        runtime: rendered?.runtime,
       };
       return page;
     });
@@ -204,6 +206,7 @@ export async function runAudit(input: { url: string; previous?: Snapshot; offsit
 
   const rules = evaluateRules(ctx);
   const score = computeScore(rules);
+  const pageResults = scorePages(ctx);
   step('score', 'Scoring and writing fixes', 'done', `${score.overall}/100`);
 
   // Schema says so, OR the copy names a place + (address / phone / in-person / named practitioner).
@@ -251,6 +254,7 @@ export async function runAudit(input: { url: string; previous?: Snapshot; offsit
     links,
     rules,
     score,
+    pageResults,
     ai,
     aiStatus,
     diff: prev ? diffSnapshots(prev, rules, score.overall) : undefined,
